@@ -19,12 +19,16 @@ const steps = {
   J1: {value:'Wire leads', type:'3 leads', box:[159.75,160,12,7.5],
     note:'From left to right: ground, active-low output, then +3 V. Solder fine leads with power disconnected and strain-relieve them.',
     pins:[['GND',156.5,158.9],['AIN',159.7,160.4,1],['VCC',163,161.2,0,'+3 V']]},
+  LEDs: {value:'Rear windows', type:'9 pairs', box:[204,95,76,57],rear:true,
+    note:'Rear view, top edge up. Fit one vertical 470 Ω resistor and one prewired amber 0805 LED at each site. Centre the lens against the bare laminate, facing into the board. Select a pair to zoom.'},
   test: {value:'Bridge test', type:'100 kΩ', box:[152.5,147,81,29],
-    note:'Clean off flux and inspect for solder bridges. With an isolated 3 V battery, measure AIN relative to GND. Expect about 3 V at rest. Bridge SENSE and DRIVE with 100 kΩ: AIN should fall near 0 V and recover when removed. Use a resistor or fingers only.'}
+    note:'Clean off flux and check for shorts. On an isolated 3 V battery, expect AIN near 3 V and all windows dark. Bridge SENSE and DRIVE with 100 kΩ: AIN should fall low and all nine windows glow. Remove the bridge to check recovery. Use a resistor or fingers only.'}
 };
 const overview = {
   plate: {box:[160,108.5,320,217], title:'Start with the artwork',
-    note:'Keep the monogram at the upper left. All twelve hand-solder lands are on this face. Select a part below to see its exact pads and orientation.', next:'pads', action:'Locate solder lands'},
+    note:'Keep the monogram at the upper left. Solder the sensor on this face, then flip the board over for the nine window lights. Select a part for its pads and orientation.', next:'pads', action:'Locate solder lands'},
+  windows: {box:[115,96,77,60],title:'Window glow · simulation',
+    note:'The nine windows light together when touch pulls AIN low. The amber glow is illustrative. Select a window to see its wiring from the back.',next:'LEDs',action:'Flip to rear'},
   pads: {box:[162.5,157.6,23,13], title:'Twelve hand-solder lands',
     note:'The nine smaller strokes take the four components. The three larger strokes along the wheel take wire leads. Select a label for a closer look.', next:'R1', action:'Start with R1'},
   contacts: {box:steps.test.box,title:'Two touch electrodes',
@@ -35,15 +39,22 @@ const overview = {
     note:'This group of strokes connects to the 3 V supply through R3. Use it together with SENSE for the bridge test.',next:'contacts',action:'Show both electrodes'}
 };
 const views = {...overview,...steps};
+const sites = [[89.15,78.1],[108.75,77.6],[130.5,77.45],[90.85,93.55],[112.1,93.55],
+               [134.35,94.25],[92.1,114.3],[116.85,115.3],[141.3,116.1]];
+sites.forEach(([x,y],i)=>{
+  views[`D${i+1}`]={rear:true,box:[320-x,y-1.6,15,12],title:`D${i+1} · R${i+4} / rear`,
+    note:`Fit R${i+4} (470 Ω, 0603) vertically above the right lead. With the top edge up, solder the cathode on the left and anode on the right. Fix the LED lens-down over the amber opening with clear, nonconductive adhesive.`,
+    next:i<8?`D${i+2}`:'LEDs',action:i<8?'Next pair':'All rear pairs'};
+});
 const keys = Object.keys(steps);
-let current = 'plate', visible = true, ready = false;
+let current = 'plate', visible = true, ready = false, lit = true;
 let width, height, fit, scale, cx, cy, frame;
-const images = ['front','detail','zones'].map(name => {
+const images = ['front','detail','zones','rear','windows'].map(name => {
   const img = new Image();
   img.src = name+'.png';
   return img;
 });
-const [plate,detail,zones] = images;
+const [plate,detail,zones,rear,glow] = images;
 
 // A selected checklist entry is independent of its completion state.
 const storageKey = 'burin.hand-solder.v1';
@@ -70,6 +81,7 @@ for (const [key,step] of Object.entries(steps)) {
 progress();
 
 function choose(key,animate=true) {
+  const flip = !!views[current].rear!==!!views[key].rear;
   current = key;
   const view = views[key], step = steps[key];
   const [x,y,w,h] = view.box;
@@ -78,14 +90,22 @@ function choose(key,animate=true) {
   const action = view.action || (key==='test'?'Return to full plate':`Next: ${next==='test'?'bridge test':next}`);
   $('#info').innerHTML = `<h3>${title}</h3><p>${view.note}</p>
     ${step?.pins?`<p>${step.type}${key==='J1'?'':` · ${x.toFixed(2)}, ${y.toFixed(2)} mm from top left`}</p>`:''}
+    ${key==='LEDs'?`<div class="sites">${[3,2,1,6,5,4,9,8,7].map(n=>`<button data-view="D${n}">D${n} / R${n+3}</button>`).join('')}</div>`:''}
+    ${key==='windows'?`<button id="light">${lit?'Lights off':'Lights on'}</button>`:''}
+    ${view.rear?'<button data-view="windows">Front preview</button>':''}
     <button data-view="${next}">${action} →</button>`;
-  document.querySelectorAll('.part').forEach(b=>b.setAttribute('aria-current',b.dataset.view===key));
-  const tab = ['SENSE','DRIVE','test'].includes(key)?'contacts':step?'pads':key;
+  if (key==='windows') $('#light').onclick=()=>{
+    lit=!lit;
+    $('#light').textContent=lit?'Lights off':'Lights on';
+    draw();
+  };
+  document.querySelectorAll('.part').forEach(b=>b.setAttribute('aria-current',b.dataset.view===(view.rear?'LEDs':key)));
+  const tab = view.rear?'windows':['SENSE','DRIVE','test'].includes(key)?'contacts':step?'pads':key;
   document.querySelectorAll('nav [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===tab));
   if (!width) return;
   const target = key==='plate'?fit:Math.min((width-40)/w,(height-40)/h);
   cancelAnimationFrame(frame);
-  if (!animate || !scale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (flip || !animate || !scale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     cx=x; cy=y; scale=target; draw(); return;
   }
   const sx=cx, sy=cy, start=scale, time=performance.now();
@@ -122,11 +142,24 @@ function tags() {
     const b=document.createElement(view?'button':'span');
     if (view) b.dataset.view=view;
     b.className='tag'+(dy>0?' below':'')+(view?'':' pin');
+    if (current==='windows'||current==='LEDs') b.classList.add('window');
     b.textContent=label;
     b.style.cssText=`left:${px}px;top:${py+dy}px;--accent:${color};--length:${Math.abs(dy)-15}px`;
     tray.append(b);
   }
   const pins=steps[current]?.pins;
+  if (views[current].rear || current==='windows') {
+    if (current==='windows' || current==='LEDs') {
+      sites.forEach(([x,y],i)=>tag(`D${i+1}`,current==='LEDs'?320-x:x,y,scale<6?31:42,`D${i+1}`));
+    } else {
+      const [x,y]=sites[Number(current.slice(1))-1];
+      tag('− K',320-x-3.4,y,47,null,colors.AIN);
+      tag('+ A',320-x+3.4,y,47,null,colors.VCC);
+      tag('470 Ω',320-x+3.4,y-4.25,-41,null);
+    }
+    return;
+  }
+  if (current==='plate' && scale<6) tag('Windows',112,93.55,scale<1.45?-79:-47,'windows');
   const electrodeView = ['contacts','SENSE','DRIVE','test'].includes(current);
   if (pins && scale>=Math.min(26,(width-40)/views[current].box[2])) {
     for (const [net,x,y,below,label] of pins)
@@ -151,10 +184,20 @@ function draw(showTags=true) {
   if (!ready || !scale) return;
   ctx.clearRect(0,0,width,height);
   ctx.imageSmoothingQuality='high';
+  if (views[current].rear) {
+    ctx.fillStyle='#141819';
+    ctx.fillRect(X(0),Y(0),320*scale,217*scale);
+    ctx.drawImage(rear,X(148),Y(66),100*scale,102*scale);
+  } else drawFront();
+  $('#level').textContent=(scale/fit).toFixed(1)+'×';
+  if (showTags) tags(); else $('#labels').replaceChildren();
+}
+function drawFront() {
   ctx.drawImage(plate,X(0),Y(0),320*scale,217*scale);
+  if (current==='windows' && lit) ctx.drawImage(glow,X(72),Y(66),80*scale,63*scale);
   const crop=[X(110),Y(134),85*scale,34*scale];
   if (scale>6) ctx.drawImage(detail,...crop);
-  if (visible) {
+  if (visible && current!=='windows') {
     ctx.fillStyle=`rgba(8,10,11,${scale>10?.56:scale>fit*1.4?.35:.06})`;
     ctx.fillRect(X(0),Y(0),320*scale,217*scale);
     const pins = steps[current]?.pins;
@@ -170,8 +213,6 @@ function draw(showTags=true) {
     ctx.drawImage(zones,...crop);
     ctx.restore();
   }
-  $('#level').textContent=(scale/fit).toFixed(1)+'×';
-  if (showTags) tags(); else $('#labels').replaceChildren();
 }
 function resize() {
   width=canvas.clientWidth; height=canvas.clientHeight;
@@ -238,6 +279,11 @@ canvas.onpointerup=e=>{
   if (!tap || !visible) return;
   const x=cx+(tap[0]-width/2)/scale, y=cy+(tap[1]-height/2)/scale;
   tap=null;
+  if (views[current].rear || current==='windows' || (current==='plate' && y<125)) {
+    const index=sites.findIndex(([u,v])=>Math.hypot(x-(views[current].rear?320-u:u),y-v)<5);
+    if (index>=0) choose(current==='plate'?'windows':`D${index+1}`);
+    return;
+  }
   if (y>=137 && y<153 && x>=117 && x<174) choose('SENSE');
   else if (y>=144 && y<154 && x>177 && x<188) choose('DRIVE');
   else if (y>=152 && y<164 && x>152 && x<173) {
@@ -252,4 +298,4 @@ Promise.all(images.map(img=>img.decode())).then(()=>{
   ready=true;
   $('#status').hidden=true;
   resize();
-}).catch(()=>{$('#status').textContent='Keep front.png, detail.png and zones.png beside index.html.';});
+}).catch(()=>{$('#status').textContent='Keep front.png, detail.png, zones.png, windows.png and rear.png beside index.html.';});

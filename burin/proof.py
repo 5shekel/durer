@@ -46,6 +46,49 @@ def verify(a):
 
 live = verify(cu)
 verify(cv.erode(cu,cv.getStructuringElement(cv.MORPH_ELLIPSE,(5,5))))
+
+# Check both plated transitions and all nine LED branches on the plotted
+# back, in the same coordinates as the face (before assembly mirroring).
+sites = [(89.15,78.1),(108.75,77.6),(130.5,77.45),
+         (90.85,93.55),(112.1,93.55),(134.35,94.25),
+         (92.1,114.3),(116.85,115.3),(141.3,116.1)]
+rear = render('rear.gbl',72,66,100,102,40)
+rmask = render('rear-mask.gbs',72,66,100,102,40)
+def at(x,y):
+    return round((y-66)*40),round((x-72)*40)
+
+holes = (base/'layers/burin-plated.drl').read_text().splitlines()
+assert 'T1C0.300' in holes
+via = [(x,217-y) for x,y in [tuple(map(float,l[1:].split('Y'))) for l in holes if l.startswith('X')]]
+assert len(via)==2
+for name,p in zip(['AIN','VCC'],via):
+    assert live[name][pos(*p)] and not mask[pos(*p)] and not rmask[at(*p)]
+    for metal,index in [(cu,pos),(rear,at)]:
+        i,j = index(*p)
+        assert cv.distanceTransform(metal[i-24:i+25,j-24:j+25],cv.DIST_L2,5)[24,24]>=14
+
+def check_routes(a):
+    _,labels = cv.connectedComponents(a)
+    sink,supply = [labels[at(*p)] for p in via]
+    branches = []
+    for x,y in sites:
+        assert labels[at(x-3.4,y-4.25)]==supply
+        assert labels[at(x+3.4,y)]==sink
+        anode = labels[at(x-3.4,y)]
+        assert labels[at(x-3.4,y-2.75)]==anode
+        branches.append(anode)
+    assert len(set(branches+[sink,supply,0]))==12
+
+check_routes(rear)
+check_routes(cv.erode(rear,cv.getStructuringElement(cv.MORPH_ELLIPSE,(7,7))))
+check_routes(cv.dilate(rear,cv.getStructuringElement(cv.MORPH_ELLIPSE,(9,9))))
+_,wet = cv.connectedComponents(rear & rmask)
+terminals = {wet[at(x+dx,y+dy)] for x,y in sites
+             for dx,dy in [(-3.4,-4.25),(-3.4,-2.75),(-3.4,0),(3.4,0)]}
+assert len(terminals)==36 and 0 not in terminals
+report.extend(['Two tented 0.30 mm PTH transitions reach AIN and VCC.',
+               'Rear: 36 isolated exposed lands. Nine separate series branches; rail connectivity retained',
+               'after 0.075 mm erosion, and no inter-net mergers after 0.10 mm dilation.'])
 _,openings,stats,_ = cv.connectedComponentsWithStats(cu & mask)
 lands = {openings[pos(*p)] for group in pins.values() for p in group}
 assert 0 not in lands and len(lands)==12
@@ -121,11 +164,45 @@ for n,x,col in [('SENSE',149,'#67eadb'),('DRIVE',183,'#ff7751')]:
 guide.resize((2125,850),Image.Resampling.LANCZOS).save(base/'locator.png')
 
 full = render('front.gtl',0,0,320,217,40)
-full[134*40:168*40,110*40:195*40] &= mask
+fmask = render('mask.gts',0,0,320,217,40)
+light = np.zeros_like(rear)
+for x,y in sites:
+    i,j = at(x,y)
+    area = np.s_[i-24:i+24,j-48:j+48]
+    front_area = np.s_[round(y*40)-24:round(y*40)+24,round(x*40)-48:round(x*40)+48]
+    assert not rear[area].any() and not full[front_area].any()
+    assert rmask[area].all() and fmask[front_area].all()
+    zone = np.s_[i-50:i+50,j-80:j+80]
+    light[zone] = rmask[zone]
+report.append('Each of nine windows has a clear 2.4 × 1.2 mm central path on all four plotted layers.')
+full &= fmask
 for i in (0,-1):
     assert not full[i].any() and not full[:,i].any()
 preview = cv.resize(full*255,(3200,2170),interpolation=cv.INTER_AREA)
 palette = np.linspace(*colour([0,1]),256).astype('uint8')
-Image.fromarray(palette[preview]).save(base/'front.png')
+face = palette[preview]
+Image.fromarray(face).save(base/'front.png')
+roof = face[660:1680,720:1720]
+glow = cv.resize(light*255,(1000,1020),interpolation=cv.INTER_AREA).astype(float)/255
+halo = cv.GaussianBlur(glow,(0,0),14)*1.7
+roof[:] = np.clip(roof+glow[:,:,None]*[245,180,45]+halo[:,:,None]*[173,63,6],0,255)
+Image.fromarray(roof[:630,:800]).save(base/'windows.png')
+
+# Assembly view: flip left-to-right once, keeping the upper edge up.
+art = np.array([[20,24,25],[65,71,68]],np.uint8)[rear]
+art[(rmask&rear)>0] = [244,194,109]
+art[light>0] = [244,129,57]
+back_img = Image.fromarray(art[:,::-1]).resize((2000,2040),Image.Resampling.LANCZOS)
+back_img.save(base/'rear.png')
+d = ImageDraw.Draw(back_img)
+for num,(x,y) in enumerate(sites,1):
+    u,v = (172-x)*20,(y-66)*20
+    caption(u+132,v-69,'R'+str(num+3),size=21)
+    caption(u,v+55,f'D{num}',size=23)
+    caption(u-68,v+36,'−','#89beff')
+    caption(u+68,v+36,'+','#fcda7f')
+caption(1010,1390,'REAR   /   Top edge up    ·    Each LED faces into the plate',size=33)
+caption(1010,1450,'Left lead  −  cathode      /      Right lead  +  anode      /      R4–R12  470 Ω each',size=27)
+back_img.save(base/'rear-key.png')
 print('\n'.join(report))
 (base/'checks.txt').write_text('\n'.join(report)+'\n')

@@ -36,6 +36,8 @@ canvas:active {cursor:grabbing}
 .tag.below:before {top:auto;bottom:100%}
 .tag.below:after {top:calc(-1 * var(--length))}
 .tag.pin {pointer-events:none}
+.tag.window:after {display:none}
+.tag.window:before {bottom:100%;top:auto;height:max(0px,calc(var(--length) - 13px))}
 .zoom {gap:3px}
 .zoom button {font-size:21px;min-width:36px;padding:0 7px}
 .zoom output {width:56px;text-align:center;color:var(--paper);font:var(--mono)}
@@ -47,6 +49,10 @@ h1 {font:normal 36px/1.15 Georgia,serif;letter-spacing:-1.3px;margin:9px 0 20px}
 #info h3 {font:normal 22px Georgia,serif;margin:0 0 8px}
 #info p {margin:7px 0;color:#49483c;font-size:14px}
 #info button {color:#785019;font-weight:bold;font-size:14px;padding:6px 0}
+#info button+button {margin-left:16px}
+#info .sites {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}
+#info .sites button {background:#e4dcc8;margin:0;border-radius:4px;font:var(--mono)}
+#info .sites button:hover {background:#d7c39c}
 .sub {justify-content:space-between;margin:24px 0 9px}
 progress {display:block;width:100%;height:4px;border:0;background:#d9d1bd;accent-color:#436456;margin-bottom:7px}
 progress::-webkit-progress-bar {background:#d9d1bd}
@@ -83,5 +89,7 @@ input {width:18px;height:18px;margin:0;cursor:pointer;accent-color:#436456}
   #toggle:before {width:16px;background:#999}
   #toggle[aria-pressed=true]:before {background:var(--gold)}
   #hint {max-width:150px}
+  #toggle {font-size:0;gap:0;min-width:25px}
+  #toggle:before {width:20px;height:20px;border:2px solid #c6bea7;border-radius:50%;box-shadow:inset 0 0 0 4px #161a1a}
 }
 @media(max-height:530px) and (max-width:880px) {section {position:relative;height:87dvh}}

@@ -17,7 +17,7 @@ def grow(a,r):
     n = round(r*P)
     return cv.dilate(a,cv.getStructuringElement(cv.MORPH_ELLIPSE,(2*n+1,)*2))
 
-def curve(a,points,w):
+def curve(a,points,w,offset=origin):
     p = np.array(points)
     t = np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
     line = CubicSpline(t,p,bc_type='natural')(np.linspace(0,t[-1],int(t[-1]*P)+2))
@@ -27,7 +27,8 @@ def curve(a,points,w):
     normal = tangent[:,::-1]*[-1,1]/np.linalg.norm(tangent,axis=1)[:,None]
     line += normal*(.026*np.sin(7*s)*np.sin(np.pi*s/s[-1]))[:,None]
     side = normal*(w/2+.023*np.sin(4*s)+.012*np.sin(10*s))[:,None]
-    cv.fillPoly(a,[px(np.vstack([line+side,(line-side)[::-1]]))],1)
+    path = np.vstack([line+side,(line-side)[::-1]])
+    cv.fillPoly(a,[np.rint((path-offset)*P).astype(np.int32)],1)
 
 def soften(a):
     # Round both ink and paper tips with a circular tool, retaining isolated dots.
@@ -64,7 +65,7 @@ pads = {
 def blank():
     return np.zeros(shape,np.uint8)
 
-def land(ref,x,y,w,h):
+def land(ref,x,y,w,h,offset=origin,size=shape):
     # Overlapping cuts with staggered, tapered ends. Follow the diagonal
     # hatching above the wheel and turn down along the rim at the wire ends.
     cuts = {
@@ -81,7 +82,7 @@ def land(ref,x,y,w,h):
         'J1.2':(.48,[(-.98,.32),(-.67,.51),(-.39,.75),(-.17,1.02)]),
         'J1.3':(1.04,[(-1.07,.22),(-.73,.48),(-.39,.81),(-.19,1.10)])}
     angle,spans = cuts[ref]
-    a = blank()
+    a = np.zeros(size,np.uint8)
     along = np.array([np.cos(angle),np.sin(angle)])*max(w,h)
     across = np.array([-np.sin(angle),np.cos(angle)])*min(w,h)
     for i,(lo,hi) in enumerate(spans):
@@ -93,7 +94,8 @@ def land(ref,x,y,w,h):
             half = .057+.142*np.sin(t*np.pi)**2
         spine = [x,y]+u[:,None]*along+v[:,None]*across
         edge = half[:,None]*across
-        cv.fillPoly(a,[px(np.vstack([spine-edge,(spine+edge)[::-1]]))],1)
+        path = np.vstack([spine-edge,(spine+edge)[::-1]])
+        cv.fillPoly(a,[np.rint((path-offset)*P).astype(np.int32)],1)
     return soften(a)
 
 lands = blank()
@@ -166,6 +168,13 @@ stroke('VCC',(162.2,157.8),(162,156.53),(161.66,155.23),(162.57,154.82),
 stroke('DRIVE',(182.12,149.33),(181.98,150.36),(181.56,151.84),(180.61,153.16),
        (179.52,153.73),(177.18,153.55),(174.4,153.82),(172.34,154.21),(170.75,154.65))
 
+# Two tented feed-throughs outside the hand solder openings.
+vias = {'AIN':(158.25,161.45),'VCC':(164.35,160.2)}
+stroke('AIN',(159.7,160.4),(159,160.73),vias['AIN'])
+stroke('VCC',(163,161.2),(163.9,160.96),vias['VCC'])
+for net,p in vias.items():
+    cv.circle(nets[net],px(p),16,1,-1)
+
 live = blank()
 for n,a in nets.items():
     assert not (grow(a,.20)&live).any(),n
@@ -177,6 +186,62 @@ cover = grow(lands,.25)
 for n in ('GND','VCC','AIN'):
     cover |= grow(nets[n],.18)
 cover = cv.morphologyEx(cover,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(13,13)))
+
+# Glazing follows the engraved jambs. Coordinates always viewed through the
+# front; the assembly illustration alone will be flipped for the solderer.
+windows = [(89.15,78.1),(108.75,77.6),(130.5,77.45),
+           (90.85,93.55),(112.1,93.55),(134.35,94.25),
+           (92.1,114.3),(116.85,115.3),(141.3,116.1)]
+back_origin = np.array([72,66])
+back_size = (102*P,100*P)
+def back_blank():
+    return np.zeros(back_size,np.uint8)
+def bpx(p):
+    return np.rint((np.array(p)-back_origin)*P).astype(np.int32)
+
+glass = back_blank()
+back = back_blank()
+openings = back_blank()
+def trace(*points):
+    curve(back,points,.34,back_origin)
+
+# Supply on the right, switched return on the left. Each LED branch spans
+# its row's two rails without crossing any other trace.
+high = [71,87,108]
+low = [82,99,121]
+trace(vias['VCC'],(163.6,150),(155.1,131),(153,108),(153,87),(153,71))
+trace(vias['AIN'],(144,162.5),(108,161.6),(80,154),(77,121),(77,99),(77,82))
+for net,p in vias.items():
+    cv.circle(back,bpx(p),16,1,-1)
+for row,(top,bottom) in enumerate(zip(high,low)):
+    sites = windows[row*3:row*3+3]
+    trace((153,top),*[(x-3.4,top+.28*np.sin(x)) for x,y in reversed(sites)])
+    trace((77,bottom),*[(x+3.4,bottom+.28*np.cos(x)) for x,y in sites])
+    for xw,yw in sites:
+        a,k = xw-3.4,xw+3.4
+        aperture = np.array([[-1.48,-.75],[-.61,-.73],[.48,-.8],[1.41,-.84],
+                             [1.51,.63],[.2,.77],[-1.37,.82],[-1.47,.23]])
+        cv.fillPoly(glass,[bpx(aperture+[xw,yw])],1)
+        trace((a,top+.28*np.sin(xw)),(a-.09,top+.93),(a,yw-4.25))
+        trace((a,yw-2.75),(a+.14,yw-1.45),(a,yw))
+        trace((k,yw),(k+.15,yw+1.52),(k,bottom+.28*np.cos(xw)))
+        for ref,u,v,w,h in [('R1.1',a,yw-4.25,.94,.8),('R1.2',a,yw-2.75,.94,.8),
+                            ('J1.1',a,yw,1.28,1.28),('J1.2',k,yw,1.28,1.28)]:
+            # Render a small local tile instead of filtering the entire back.
+            tile = land(ref,2,2,w,h,np.zeros(2),(160,160))
+            i,j = bpx((u,v))
+            openings[j-80:j+80,i-80:i+80] |= tile
+back = soften(back | openings)
+glass = soften(glass)
+rear_mask = grow(openings,.05) | grow(glass,.18)
+assert not (grow(glass,.4)&back).any()
+for xw,yw in windows:
+    j,i = bpx((xw,yw))
+    opening = grow(glass[i-60:i+60,j-100:j+100],.125)
+    patch = ink[66*P+i-60:66*P+i+60,72*P+j-100:72*P+j+100]
+    changed = grow(opening,.225)>0
+    patch[changed] = soften(patch & (1-opening))[changed]
+    assert not patch[36:84,52:148].any()
 
 def xy(p):
     return f'X{round(p[0]*1e6)}Y{round((217-p[1])*1e6)}'
@@ -236,7 +301,22 @@ with ZipFile(base/'burin.zip','w',ZIP_DEFLATED) as z:
     g = gerber('Copper,L1,Top')
     regions(g,ink)
     write('front.gtl',g)
-    g = gerber('Soldermask,Top')+['G36*']+outline+['G37*']
+    g = gerber('Soldermask,Top')
+    # Black mask in the larger paper areas on natural (translucent) stock.
+    # Leave the engraving and glazing open. Suppress isolated mask slivers.
+    face = grow(ink,.075)
+    face[66*P:168*P,72*P:172*P] |= grow(glass,.20)
+    face = cv.morphologyEx(face,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(11,11)))
+    regions(g,face)
     regions(g,cover,origin,False)
     regions(g,grow(lands,.05),origin)
     write('mask.gts',g)
+    g = gerber('Copper,L2,Bot')
+    regions(g,back,back_origin)
+    write('rear.gbl',g)
+    g = gerber('Soldermask,Bot')
+    regions(g,rear_mask,back_origin)
+    write('rear-mask.gbs',g)
+    drill = ['M48','; #@! TF.FileFunction,Plated,1,2,PTH','METRIC','T1C0.300','%','G90','T1']
+    drill.extend(f'X{u:.3f}Y{217-v:.3f}' for u,v in vias.values())
+    write('plated.drl',drill+['M30'])
