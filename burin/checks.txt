@@ -1,0 +1,9 @@
+Gerbv / front crop at 40 samples per mm. Five distinct nets, all endpoints connected.
+Connectivity retained after 0.05 mm radial erosion. Nine paste islands inside open copper.
+SENSE: sampled clearance to other copper >= 0.195 mm
+  Exposed above y=153 mm: 24.81 mm²
+DRIVE: sampled clearance to other copper >= 0.195 mm
+  Exposed above y=153 mm: 42.03 mm²
+GND: sampled clearance to other copper >= 0.195 mm
+AIN: sampled clearance to other copper >= 0.200 mm
+VCC: sampled clearance to other copper >= 0.195 mm
