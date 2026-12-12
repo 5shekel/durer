@@ -1,5 +1,9 @@
 # Burin · Dürer resistive touch plate
 
+**[Open the interactive assembly guide](index.html)** in a browser. The page
+works offline with its neighbouring JS, CSS and PNG files. Select a label or
+part to zoom in. Progress is stored in the current browser when available.
+
 [Gerbers](burin.zip) · [Individual layers](layers/) · [Detail](detail.png) · [Before / after](comparison.png) · [Plot checks](checks.txt)
 
 ![Front, ENIG on black laminate](front.png)

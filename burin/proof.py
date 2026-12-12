@@ -85,6 +85,15 @@ palette = {'SENSE':'#67eadb','DRIVE':'#ff7751','GND':'#d2bcff',
 for n,group in pins.items():
     for p in group:
         index[openings==openings[pos(*p)]]=tuple(bytes.fromhex(palette[n][1:]))
+# Transparent, registration-matched artwork for the offline assembly viewer.
+# Keep the two contact areas separate from their solder terminals.
+highlight = np.zeros((*cu.shape,4),np.uint8)
+for n,group in pins.items():
+    region = np.isin(openings,[openings[pos(*p)] for p in group])
+    if n in ('SENSE','DRIVE'):
+        region[:760] |= (live[n][:760]&mask[:760]).astype(bool)
+    highlight[region] = (*bytes.fromhex(palette[n][1:]),255)
+Image.fromarray(highlight).save(base/'zones.png')
 key = Image.new('RGB',(1840,1120),'#121617')
 key.paste(Image.fromarray(index).crop(crop).resize((1840,960),Image.Resampling.LANCZOS))
 d = ImageDraw.Draw(key)
