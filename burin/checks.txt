@@ -1,9 +1,10 @@
 Gerbv / front crop at 40 samples per mm. Five distinct nets, all endpoints connected.
-Connectivity retained after 0.05 mm radial erosion. Nine paste islands inside open copper.
-SENSE: sampled clearance to other copper >= 0.195 mm
-  Exposed above y=153 mm: 24.81 mm²
-DRIVE: sampled clearance to other copper >= 0.195 mm
-  Exposed above y=153 mm: 42.03 mm²
-GND: sampled clearance to other copper >= 0.195 mm
-AIN: sampled clearance to other copper >= 0.200 mm
-VCC: sampled clearance to other copper >= 0.195 mm
+Connectivity retained after 0.05 mm radial erosion, including five hatch sample areas.
+Twelve independent solder openings; wettable area 0.68–2.76 mm².
+SENSE: sampled clearance to other copper >= 0.202 mm
+  Exposed above y=153 mm: 225.01 mm²
+DRIVE: sampled clearance to other copper >= 0.211 mm
+  Exposed above y=153 mm: 45.12 mm²
+GND: sampled clearance to other copper >= 0.211 mm
+AIN: sampled clearance to other copper >= 0.211 mm
+VCC: sampled clearance to other copper >= 0.211 mm

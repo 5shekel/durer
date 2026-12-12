@@ -8,8 +8,8 @@ from scipy.interpolate import CubicSpline
 base = Path(__file__).resolve().parent
 P = 40
 W,H = 320*P,217*P
-origin = np.array([140,138])
-shape = (30*P,55*P)
+origin = np.array([110,134])
+shape = (34*P,85*P)
 def px(p):
     return np.rint((np.array(p)-origin)*P).astype(np.int32)
 
@@ -21,7 +21,13 @@ def curve(a,points,w):
     p = np.array(points)
     t = np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
     line = CubicSpline(t,p,bc_type='natural')(np.linspace(0,t[-1],int(t[-1]*P)+2))
-    cv.polylines(a,[px(line)],False,1,round(w*P)-1)
+    # Modulate pressure along the cut instead of dragging a fixed aperture.
+    s = np.linspace(0,t[-1],len(line))
+    tangent = np.gradient(line,axis=0)
+    normal = tangent[:,::-1]*[-1,1]/np.linalg.norm(tangent,axis=1)[:,None]
+    line += normal*(.026*np.sin(7*s)*np.sin(np.pi*s/s[-1]))[:,None]
+    side = normal*(w/2+.023*np.sin(4*s)+.012*np.sin(10*s))[:,None]
+    cv.fillPoly(a,[px(np.vstack([line+side,(line-side)[::-1]]))],1)
 
 def soften(a):
     # Round both ink and paper tips with a circular tool, retaining isolated dots.
@@ -40,7 +46,7 @@ x,y = origin*P
 roi = ink[y:y+shape[0],x:x+shape[1]]
 original = roi.copy()
 
-# Land centres: all parts fitted on the face. Rounded toes and heels.
+# Hand solder lands: terminal centres, nominal wetting widths and heights.
 pads = {
     'Q1.G':('SENSE',157,153.65,1.10,.65),
     'Q1.S':('GND',157,155.55,1.10,.65),
@@ -58,35 +64,94 @@ pads = {
 def blank():
     return np.zeros(shape,np.uint8)
 
-def land(a,x,y,w,h):
-    d = np.array([max(w-h,0),max(h-w,0)])/2
-    cv.line(a,px([x,y]-d),px([x,y]+d),1,round(min(w,h)*P))
+def land(ref,x,y,w,h):
+    # Overlapping cuts with staggered, tapered ends. Follow the diagonal
+    # hatching above the wheel and turn down along the rim at the wire ends.
+    cuts = {
+        'Q1.G':(-.73,[(-.76,.31),(-.52,.55),(-.37,.85)]),
+        'Q1.S':(-.84,[(-.81,.30),(-.50,.58),(-.33,.83)]),
+        'Q1.D':(-.79,[(-.87,.24),(-.56,.48),(-.35,.89)]),
+        'R1.1':(-1.11,[(-.86,.22),(-.52,.51),(-.27,.78)]),
+        'R1.2':(-.94,[(-.77,.38),(-.49,.53),(-.33,.87)]),
+        'R2.1':(-1.31,[(-.81,.30),(-.49,.52),(-.33,.74)]),
+        'R2.2':(1.34,[(-.43,.68),(-.56,.52),(-.70,.23)]),
+        'R3.1':(-.46,[(-.55,.33),(-.45,.57),(-.33,.80)]),
+        'R3.2':(1.28,[(-.68,.35),(-.48,.52),(-.22,.63)]),
+        'J1.1':(-1.38,[(-1.03,.28),(-.72,.67),(-.43,.95),(-.23,.84)]),
+        'J1.2':(.48,[(-.98,.32),(-.67,.51),(-.39,.75),(-.17,1.02)]),
+        'J1.3':(1.04,[(-1.07,.22),(-.73,.48),(-.39,.81),(-.19,1.10)])}
+    angle,spans = cuts[ref]
+    a = blank()
+    along = np.array([np.cos(angle),np.sin(angle)])*max(w,h)
+    across = np.array([-np.sin(angle),np.cos(angle)])*min(w,h)
+    for i,(lo,hi) in enumerate(spans):
+        t = np.linspace(0,1,50)
+        u = lo+(hi-lo)*t
+        v = (i/(len(spans)-1)-.5)*.65 + .12*np.sin(3.2*u+i*.34)
+        half = (.055+.17*np.sin(t*np.pi)**1.6)*(1+.09*np.sin(12*t+i))
+        if ref.startswith('J'):
+            half = .057+.142*np.sin(t*np.pi)**2
+        spine = [x,y]+u[:,None]*along+v[:,None]*across
+        edge = half[:,None]*across
+        cv.fillPoly(a,[px(np.vstack([spine-edge,(spine+edge)[::-1]]))],1)
+    return soften(a)
 
 lands = blank()
 nets = {n:blank() for n,*_ in pads.values()}
-for n,x0,y0,w,h in pads.values():
-    land(lands,x0,y0,w,h)
-    land(nets[n],x0,y0,w,h)
+for ref,(n,x0,y0,w,h) in pads.items():
+    mark = land(ref,x0,y0,w,h)
+    lands |= mark
+    nets[n] |= mark
 
-# Short collector strokes in two shaded bands; retain the actual connected
-# hatch marks from the scan instead of filling an electrode outline.
-for n,c,r,pts in [
-    ('SENSE',(153.6,148.1),(5.65,2.7),
-     [(149.2,148.42),(151,148.34),(153,148.52),(155.6,148.45),(158,148.32)]),
-    ('DRIVE',(182.9,149.25),(4.85,4.76),
-     [(179.2,149.33),(181,149.23),(183.3,149.42),(185.4,149.35),(186.7,149.22)])]:
+def join_hatching(n,outline,anchor):
+    # Join substantial ink islands to the growing electrode across the
+    # shortest local gaps. Work on eroded cores so a hairline is not a join.
     window = blank()
-    cv.ellipse(window,px(c),tuple(np.rint(np.array(r)*P).astype(int)),0,0,360,1,-1)
-    seed = blank()
-    curve(seed,pts,.18)
-    texture = soften((original & window) | seed)
-    _,lab = cv.connectedComponents(texture)
-    keep = lab[tuple(px(pts[2])[::-1])]
+    cv.fillPoly(window,[px(outline)],1)
+    texture = soften(original & window)
+    tool = cv.getStructuringElement(cv.MORPH_ELLIPSE,(7,7))
+    core = cv.erode(texture,tool)
+    _,lab,stats,_ = cv.connectedComponentsWithStats(core)
+    ys,xs = np.where(core & (1-cv.erode(core,np.ones((3,3),np.uint8))))
+    points = np.column_stack((xs,ys))
+    ids = lab[ys,xs]
+    root = ids[np.linalg.norm(points-px(anchor),axis=1).argmin()]
+    from scipy.spatial import cKDTree
+    reached = {root}
+    bridges = blank()
+    while True:
+        on = np.isin(ids,list(reached))
+        off = (~on)&(stats[ids,cv.CC_STAT_AREA]>95)
+        if not off.any():
+            break
+        distances,neighbors = cKDTree(points[on]).query(points[off])
+        j = distances.argmin()
+        if distances[j] > P*.98:
+            break
+        a,b = points[on][neighbors[j]]/P+origin,points[off][j]/P+origin
+        d = b-a
+        bend = np.array([-d[1],d[0]])*.17
+        curve(bridges,[a-d*.28,a+.46*d+bend,b+d*.28],.215)
+        reached.add(ids[off][j])
+    _,islands = cv.connectedComponents(soften(texture|bridges))
+    keep = islands[lab==root][0]
     assert keep
-    nets[n] |= (lab==keep).astype('uint8')
+    nets[n] |= (islands==keep).astype('uint8')
+    print(n,len(reached)-1,'joins;',round(((1-texture)&bridges).sum()/P**2,2),'mm² added')
+
+join_hatching('SENSE',[
+    (117.4,139.4),(120.8,137.6),(128,137.6),(130.7,140.8),(136.2,140.9),
+    (137.5,139.1),(141.6,139.4),(144,140.2),(157.8,141.1),(161,143.7),
+    (167.5,146.5),(173.5,146.2),(173.1,149.1),(171.6,151.8),(166,152.45),
+    (162.1,152.48),(159.1,150.6),(158,150.24),(148,150.46),(144,150.48),
+    (136,150.58),(132.7,149.12),(129,147.64),(127,148.75),(125.8,151.4),
+    (121.4,151.6),(118.3,150.36),(117.85,149.24),(118.4,145.4)],(157.7,148.35))
+join_hatching('DRIVE',[
+    (179.3,145),(182,144.1),(186.9,144.7),(187.8,147.4),(187.3,150.1),
+    (186,153.65),(180,153.68),(177.9,152.9),(179.15,149.3)],(182.12,149.33))
 
 def stroke(n,*points):
-    curve(nets[n],points,.19)
+    curve(nets[n],points,.215)
 
 stroke('SENSE',(157.7,148.35),(157.47,149.29),(156.92,149.93),(157.5,150.33),
        (158.52,150.81),(158.93,151.44),(157.84,152.76),(157,153.65))
@@ -103,15 +168,12 @@ stroke('DRIVE',(182.12,149.33),(181.98,150.36),(181.56,151.84),(180.61,153.16),
 
 live = blank()
 for n,a in nets.items():
-    assert not (grow(a,.24)&live).any(),n
+    assert not (grow(a,.20)&live).any(),n
     live |= a
 roi[:] = soften((original & (1-grow(live,.225))) | live)
 
 # Leave a small black mask collar over each escape and cover non-contact nets.
-cover = grow(lands,.32)
-for first,last in [('Q1.G','Q1.S'),('Q1.G','Q1.D'),('Q1.S','Q1.D'),
-                   ('R1.1','R1.2'),('R2.1','R2.2'),('R3.1','R3.2')]:
-    cv.line(cover,px(pads[first][1:3]),px(pads[last][1:3]),1,round(1.14*P))
+cover = grow(lands,.25)
 for n in ('GND','VCC','AIN'):
     cover |= grow(nets[n],.18)
 cover = cv.morphologyEx(cover,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(13,13)))
@@ -145,14 +207,6 @@ def regions(g,a,offset=(0,0),dark=True):
             g.extend(q+'D01*' for q in coords[1:])
             g.extend([coords[0]+'D01*','G37*'])
 
-def flashes(g,adjust,wire=True):
-    g.append('%LPD*%')
-    for i,(ref,(_,x,y,w,h)) in enumerate(pads.items(),11):
-        if not wire and ref.startswith('J'):
-            continue
-        aperture = f'C,{w+adjust:.3f}' if w==h else f'O,{w+adjust:.3f}X{h+adjust:.3f}'
-        g.extend([f'%ADD{i}{aperture}*%',f'D{i}*',xy((x,y))+'D03*'])
-
 # A shallow bow on each edge and rounded corners evoke the plate impression.
 def perimeter():
     q = []
@@ -181,12 +235,8 @@ with ZipFile(base/'burin.zip','w',ZIP_DEFLATED) as z:
     write('profile.gm1',gerber('Profile,NP')+outline)
     g = gerber('Copper,L1,Top')
     regions(g,ink)
-    flashes(g,0)
     write('front.gtl',g)
     g = gerber('Soldermask,Top')+['G36*']+outline+['G37*']
     regions(g,cover,origin,False)
-    flashes(g,.08)
+    regions(g,grow(lands,.05),origin)
     write('mask.gts',g)
-    g = gerber('Paste,Top')
-    flashes(g,-.04,False)
-    write('paste.gtp',g)
