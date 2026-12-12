@@ -4,6 +4,14 @@
 works offline with its neighbouring JS, CSS and PNG files. Select a label or
 part to zoom in. Progress is stored in the current browser when available.
 
+**[Open the populated 3D view](index.html#3d)** · [Front close-up](populated.png) · [Rear LED close-up](emitter.png)
+
+Use **Components** to compare parts with bare lands. In **3D view**, drag
+to rotate, Shift-drag or use two fingers to pan, and scroll or pinch to zoom.
+**Flip** switches sides. **Glow** simulates an active output. The offline
+models show generic package shapes, illustrative markings and lead dress;
+use the assembly key for orientation. They are not mechanical fit models.
+
 [Gerbers](burin.zip) · [Individual layers](layers/) · [Detail](detail.png) · [Before / after](comparison.png) · [Plot checks](checks.txt)
 
 ![Front, ENIG with black mask](front.png)

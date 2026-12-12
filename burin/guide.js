@@ -25,6 +25,8 @@ const steps = {
     note:'Clean off flux and check for shorts. On an isolated 3 V battery, expect AIN near 3 V and all windows dark. Bridge SENSE and DRIVE with 100 kΩ: AIN should fall low and all nine windows glow. Remove the bridge to check recovery. Use a resistor or fingers only.'}
 };
 const overview = {
+  back:{box:[160,108.5,320,217],rear:true,title:'Rear of the plate',
+    note:'Top edge up. The three rows feed nine amber LEDs. Select a window to inspect its resistor and wiring.',next:'LEDs',action:'Zoom to LED array'},
   plate: {box:[160,108.5,320,217], title:'Start with the artwork',
     note:'Keep the monogram at the upper left. Solder the sensor on this face, then flip the board over for the nine window lights. Select a part for its pads and orientation.', next:'pads', action:'Locate solder lands'},
   windows: {box:[115,96,77,60],title:'Window glow · simulation',
@@ -48,6 +50,9 @@ sites.forEach(([x,y],i)=>{
 });
 const keys = Object.keys(steps);
 let current = 'plate', visible = true, ready = false, lit = true;
+let model=false, populated=false, yaw=0, pitch=0, scene, rotating=false;
+const whole=()=>current==='plate'||current==='back';
+const elevation=()=>model?Math.abs(Math.sin(yaw)*Math.sin(pitch)):0;
 let width, height, fit, scale, cx, cy, frame;
 const images = ['front','detail','zones','rear','windows'].map(name => {
   const img = new Image();
@@ -94,16 +99,14 @@ function choose(key,animate=true) {
     ${key==='windows'?`<button id="light">${lit?'Lights off':'Lights on'}</button>`:''}
     ${view.rear?'<button data-view="windows">Front preview</button>':''}
     <button data-view="${next}">${action} →</button>`;
-  if (key==='windows') $('#light').onclick=()=>{
-    lit=!lit;
-    $('#light').textContent=lit?'Lights off':'Lights on';
-    draw();
-  };
+  if (key==='windows') $('#light').onclick=()=>$('#lights').click();
   document.querySelectorAll('.part').forEach(b=>b.setAttribute('aria-current',b.dataset.view===(view.rear?'LEDs':key)));
   const tab = view.rear?'windows':['SENSE','DRIVE','test'].includes(key)?'contacts':step?'pads':key;
   document.querySelectorAll('nav [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===tab));
   if (!width) return;
-  const target = key==='plate'?fit:Math.min((width-40)/w,(height-40)/h);
+  const target = whole()?fit:Math.min((width-40)/w,(height-40)/(h+w*elevation()));
+  $('#flip').textContent=view.rear?'Flip to front':'Flip to rear';
+  canvas.setAttribute('aria-label',`${view.rear?'Rear':'Front'} view. Arrows pan, plus and minus zoom, Home fits the plate. In 3D drag to rotate or Shift-drag to pan.`);
   cancelAnimationFrame(frame);
   if (flip || !animate || !scale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     cx=x; cy=y; scale=target; draw(); return;
@@ -130,15 +133,14 @@ document.addEventListener('click',e=>{
     if (scrollY>54) window.scrollTo(0,54);
   } else $('aside').scrollTop=0;
 });
-const X = x => width/2+(x-cx)*scale;
-const Y = y => height/2+(y-cy)*scale;
 function tags() {
   const tray = $('#labels');
   tray.replaceChildren();
   if (!visible) return;
   function tag(label,x,y,dy,view,color='#f5d290') {
-    const px = X(x), py=Y(y);
+    const [px,py] = scene.project(x,y);
     if (px<0||px>width||py<0||py>height) return;
+    if (py+dy<16 || py+dy>height-16) dy=-dy;
     const b=document.createElement(view?'button':'span');
     if (view) b.dataset.view=view;
     b.className='tag'+(dy>0?' below':'')+(view?'':' pin');
@@ -149,7 +151,10 @@ function tags() {
   }
   const pins=steps[current]?.pins;
   if (views[current].rear || current==='windows') {
-    if (current==='windows' || current==='LEDs') {
+    if (current==='back') {
+      tag('Rear LEDs',208,93.55,-46,'LEDs');
+      tag('Front',160,161,45,'plate');
+    } else if (current==='windows' || current==='LEDs') {
       sites.forEach(([x,y],i)=>tag(`D${i+1}`,current==='LEDs'?320-x:x,y,scale<6?31:42,`D${i+1}`));
     } else {
       const [x,y]=sites[Number(current.slice(1))-1];
@@ -170,7 +175,7 @@ function tags() {
     tag('R2',161.45,157.8,-43,'R2');
     tag('R3',170,154.65,-48,'R3');
     tag('J1 · Leads',159.7,160.4,50,'J1');
-    if (Y(148)>24) {
+    if (current!=='pads' && scene.project(149,148)[1]>24) {
       tag('SENSE',149,148.5,-43,'SENSE',colors.SENSE);
       tag('DRIVE',183,149.5,-43,'DRIVE',colors.DRIVE);
     }
@@ -182,31 +187,34 @@ function tags() {
 }
 function draw(showTags=true) {
   if (!ready || !scale) return;
+  scene=bench(ctx,cx,cy,width,height,scale,yaw,pitch);
   ctx.clearRect(0,0,width,height);
   ctx.imageSmoothingQuality='high';
+  ctx.save();
+  scene.board();
   if (views[current].rear) {
-    ctx.fillStyle='#141819';
-    ctx.fillRect(X(0),Y(0),320*scale,217*scale);
-    ctx.drawImage(rear,X(148),Y(66),100*scale,102*scale);
+    ctx.drawImage(rear,148,66,100,102);
   } else drawFront();
+  ctx.restore();
+  if (populated) scene.components(views[current].rear,lit);
   $('#level').textContent=(scale/fit).toFixed(1)+'×';
   if (showTags) tags(); else $('#labels').replaceChildren();
 }
 function drawFront() {
-  ctx.drawImage(plate,X(0),Y(0),320*scale,217*scale);
-  if (current==='windows' && lit) ctx.drawImage(glow,X(72),Y(66),80*scale,63*scale);
-  const crop=[X(110),Y(134),85*scale,34*scale];
+  ctx.drawImage(plate,0,0,320,217);
+  if (lit) ctx.drawImage(glow,72,66,80,63);
+  const crop=[110,134,85,34];
   if (scale>6) ctx.drawImage(detail,...crop);
   if (visible && current!=='windows') {
     ctx.fillStyle=`rgba(8,10,11,${scale>10?.56:scale>fit*1.4?.35:.06})`;
-    ctx.fillRect(X(0),Y(0),320*scale,217*scale);
+    ctx.fillRect(0,0,320,217);
     const pins = steps[current]?.pins;
     ctx.save();
     if (pins && scale>20) {
       ctx.beginPath();
       for (const [,x,y] of pins) {
-        const r=(current==='J1'?1.44:.73)*scale;
-        ctx.rect(X(x)-r,Y(y)-r,2*r,2*r);
+        const r=current==='J1'?1.44:.73;
+        ctx.rect(x-r,y-r,2*r,2*r);
       }
       ctx.clip();
     }
@@ -219,7 +227,7 @@ function resize() {
   const ratio = Math.min(devicePixelRatio,2);
   canvas.width=Math.round(width*ratio); canvas.height=Math.round(height*ratio);
   ctx.setTransform(ratio,0,0,ratio,0,0);
-  fit=Math.min((width-22)/320,(height-22)/217);
+  fit=Math.min((width-22)/320,(height-22)/(model?275:217));
   choose(current,false);
 }
 new ResizeObserver(resize).observe(canvas);
@@ -228,14 +236,44 @@ $('#toggle').onclick=()=>{
   $('#toggle').setAttribute('aria-pressed',visible);
   draw();
 };
-$('#fit').onclick=()=>choose('plate');
+const touch=matchMedia('(pointer:coarse)').matches;
+const flatHint=touch?'Pinch to zoom · Drag to pan':'Select a label · Drag to pan · Scroll to zoom';
+function setParts(value) {
+  populated=value;
+  $('#parts').setAttribute('aria-pressed',value);
+  draw();
+}
+$('#parts').onclick=()=>setParts(!populated);
+$('#model').onclick=()=>{
+  model=!model;
+  $('#model').setAttribute('aria-pressed',model);
+  $('#hint').textContent=model?(touch?'Drag to tilt · Two fingers to pan':'Drag to rotate · Shift-drag to pan'):flatHint;
+  yaw=model?-.38:0;
+  pitch=model ? .57 : 0;
+  if (model) setParts(true);
+  resize();
+};
+$('#flip').onclick=()=>choose(views[current].rear?(whole()?'plate':'windows'):(whole()?'back':'LEDs'));
+$('#lights').onclick=()=>{
+  lit=!lit;
+  $('#lights').setAttribute('aria-pressed',lit);
+  if ($('#light')) $('#light').textContent=lit?'Lights off':'Lights on';
+  draw();
+};
+$('#fit').onclick=()=>{
+  yaw=model?-.38:0;
+  pitch=model ? .57 : 0;
+  choose(views[current].rear?'back':'plate');
+};
 function adjust(factor,x=width/2,y=height/2,dx=0,dy=0) {
   cancelAnimationFrame(frame);
   const prior=scale;
   scale=Math.max(fit,Math.min(300,scale*factor));
   const clamp=(v,size)=>Math.min(size,Math.max(0,v));
-  cx=clamp(cx+(x-width/2)*(1/prior-1/scale)-dx/scale,320);
-  cy=clamp(cy+(y-height/2)*(1/prior-1/scale)-dy/scale,217);
+  const [du,dv]=scene.delta((x-width/2)*(1-prior/scale)-dx*prior/scale,
+                            (y-height/2)*(1-prior/scale)-dy*prior/scale);
+  cx=clamp(cx+du,320);
+  cy=clamp(cy+dv,217);
   if (scale===fit) {cx=160;cy=108.5;}
   draw();
 }
@@ -250,7 +288,7 @@ canvas.onkeydown=e=>{
   if (delta) adjust(1,undefined,undefined,...delta);
   else if (['+','='].includes(e.key)) adjust(1.5);
   else if (e.key==='-') adjust(1/1.5);
-  else if (e.key==='Home') choose('plate');
+  else if (e.key==='Home') $('#fit').click();
   else return;
   e.preventDefault();
 };
@@ -264,7 +302,9 @@ canvas.onpointerdown=e=>{
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
   tap=pointers.size===1?[e.offsetX,e.offsetY]:null;
+  rotating=model && pointers.size===1 && !e.shiftKey && e.button===0;
 };
+canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointermove=e=>{
   if (!pointers.has(e.pointerId)) return;
   const [x,y,d]=gesture();
@@ -272,12 +312,23 @@ canvas.onpointermove=e=>{
   const [u,v,len]=gesture();
   if (tap && Math.hypot(u-tap[0],v-tap[1])<4) return;
   tap=null;
+  if (rotating) {
+    cancelAnimationFrame(frame);
+    const limit=t=>Math.max(-1.32,Math.min(1.32,t));
+    yaw=limit(yaw+(u-x)*.009);
+    pitch=limit(pitch-(v-y)*.009);
+    draw(false);
+    return;
+  }
   adjust(len/d,x,y,u-x,v-y);
 };
 canvas.onpointerup=e=>{
   pointers.delete(e.pointerId);
+  if (rotating) tags();
+  rotating=false;
   if (!tap || !visible) return;
-  const x=cx+(tap[0]-width/2)/scale, y=cy+(tap[1]-height/2)/scale;
+  const [du,dv]=scene.delta(tap[0]-width/2,tap[1]-height/2);
+  const x=cx+du, y=cy+dv;
   tap=null;
   if (views[current].rear || current==='windows' || (current==='plate' && y<125)) {
     const index=sites.findIndex(([u,v])=>Math.hypot(x-(views[current].rear?320-u:u),y-v)<5);
@@ -293,9 +344,13 @@ canvas.onpointerup=e=>{
   }
 };
 canvas.onlostpointercapture=e=>{pointers.delete(e.pointerId);};
-if (matchMedia('(pointer:coarse)').matches) $('#hint').textContent='Pinch to zoom · Drag to pan';
+$('#hint').textContent=flatHint;
 Promise.all(images.map(img=>img.decode())).then(()=>{
   ready=true;
   $('#status').hidden=true;
   resize();
+  if (location.hash==='#3d') {
+    $('#model').click();
+    choose('pads',false);
+  }
 }).catch(()=>{$('#status').textContent='Keep front.png, detail.png, zones.png, windows.png and rear.png beside index.html.';});

@@ -6,6 +6,7 @@
   <title>Burin — Interactive assembly guide</title>
   <link rel="icon" href="mark.png">
   <link rel="stylesheet" href="guide.css">
+  <script defer src="parts.js"></script>
   <script defer src="guide.js"></script>
 </head>
 <body>
@@ -22,10 +23,16 @@
         <button data-view="contacts">Electrodes</button>
         <button data-view="pads">Solder lands</button>
         <button data-view="windows">Windows</button>
-        <button id="toggle" aria-pressed="true">Hot zones</button>
+        <button id="toggle" aria-label="Hot zones" title="Hot zones" aria-pressed="true">Hot zones</button>
       </nav>
+      <div class="modes" aria-label="Display controls">
+        <button id="model" aria-pressed="false">3D view</button>
+        <button id="parts" aria-pressed="false">Components</button>
+        <button id="flip">Flip to rear</button>
+        <button id="lights" aria-pressed="true">Glow</button>
+      </div>
       <div id="stage">
-        <canvas tabindex="0" aria-label="Front of the plate. Arrow keys pan, plus and minus zoom, Home fits the plate."></canvas>
+        <canvas tabindex="0" aria-label="Plate viewer. Arrows pan, plus and minus zoom, Home fits the plate. In 3D drag to rotate or Shift-drag to pan."></canvas>
         <div id="labels"></div>
         <div id="status" role="status">Loading the plate…</div>
       </div>
@@ -53,6 +60,8 @@
         <a href="windows.png" target="_blank">Glow preview ↗</a>
         <a href="locator.png" target="_blank">Contacts ↗</a>
         <a href="front.png" target="_blank">Plate ↗</a>
+        <a href="populated.png" target="_blank">Fitted parts ↗</a>
+        <a href="emitter.png" target="_blank">Fitted LED ↗</a>
       </div>
     </aside>
   </main>
