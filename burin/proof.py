@@ -47,21 +47,23 @@ def verify(a):
 live = verify(cu)
 verify(cv.erode(cu,cv.getStructuringElement(cv.MORPH_ELLIPSE,(5,5))))
 
-# Check both plated transitions and all nine LED branches on the plotted
+# Check plated transitions and all nine LED branches on the plotted
 # back, in the same coordinates as the face (before assembly mirroring).
 sites = [(89.15,78.1),(108.75,77.6),(130.5,77.45),
          (90.85,93.55),(112.1,93.55),(134.35,94.25),
          (92.1,114.3),(116.85,115.3),(141.3,116.1)]
-rear = render('rear.gbl',72,66,100,102,40)
-rmask = render('rear-mask.gbs',72,66,100,102,40)
+rear = render('rear.gbl',72,66,100,130,40)
+rmask = render('rear-mask.gbs',72,66,100,130,40)
+silk = render('rear-silk.gbo',72,66,100,130,40)
+assert not (silk & cv.dilate(rmask,cv.getStructuringElement(cv.MORPH_ELLIPSE,(17,17)))).any()
 def at(x,y):
     return round((y-66)*40),round((x-72)*40)
 
 holes = (base/'layers/burin-plated.drl').read_text().splitlines()
 assert 'T1C0.300' in holes
 via = [(x,217-y) for x,y in [tuple(map(float,l[1:].split('Y'))) for l in holes if l.startswith('X')]]
-assert len(via)==2
-for name,p in zip(['AIN','VCC'],via):
+assert len(via)==3
+for name,p in zip(['AIN','VCC','GND'],via):
     assert live[name][pos(*p)] and not mask[pos(*p)] and not rmask[at(*p)]
     for metal,index in [(cu,pos),(rear,at)]:
         i,j = index(*p)
@@ -69,7 +71,8 @@ for name,p in zip(['AIN','VCC'],via):
 
 def check_routes(a):
     _,labels = cv.connectedComponents(a)
-    sink,supply = [labels[at(*p)] for p in via]
+    sink,supply,ground = [labels[at(*p)] for p in via]
+    assert [labels[at(x,184)] for x in (169,160,151)]==[supply,ground,sink]
     branches = []
     for x,y in sites:
         assert labels[at(x-3.4,y-4.25)]==supply
@@ -77,17 +80,23 @@ def check_routes(a):
         anode = labels[at(x-3.4,y)]
         assert labels[at(x-3.4,y-2.75)]==anode
         branches.append(anode)
-    assert len(set(branches+[sink,supply,0]))==12
+    assert len(set(branches+[sink,supply,ground,0]))==13
 
 check_routes(rear)
 check_routes(cv.erode(rear,cv.getStructuringElement(cv.MORPH_ELLIPSE,(7,7))))
 check_routes(cv.dilate(rear,cv.getStructuringElement(cv.MORPH_ELLIPSE,(9,9))))
-_,wet = cv.connectedComponents(rear & rmask)
+_,wet,wet_stats,_ = cv.connectedComponentsWithStats(rear & rmask)
 terminals = {wet[at(x+dx,y+dy)] for x,y in sites
              for dx,dy in [(-3.4,-4.25),(-3.4,-2.75),(-3.4,0),(3.4,0)]}
 assert len(terminals)==36 and 0 not in terminals
-report.extend(['Two tented 0.30 mm PTH transitions reach AIN and VCC.',
-               'Rear: 36 isolated exposed lands. Nine separate series branches; rail connectivity retained',
+j2 = [wet[at(x,184)] for x in (169,160,151)]
+assert len(terminals.union(j2))==39 and min(j2)>0
+areas_j2 = wet_stats[j2,cv.CC_STAT_AREA]/1600
+assert min(areas_j2)>5
+report.extend(['Three tented 0.30 mm PTH transitions reach AIN, VCC and GND.',
+               'Rear J2, left to right: +3 V, GND, AIN. Exposed mm²: '+', '.join(f'{v:.2f}' for v in areas_j2),
+               'Plotted rear legend clears solder and glazing openings by 0.20 mm in the sampled plot.',
+               'Rear: 39 isolated exposed lands. Nine separate series branches; rail connectivity retained',
                'after 0.075 mm erosion, and no inter-net mergers after 0.10 mm dilation.'])
 _,openings,stats,_ = cv.connectedComponentsWithStats(cu & mask)
 lands = {openings[pos(*p)] for group in pins.values() for p in group}
@@ -183,26 +192,26 @@ palette = np.linspace(*colour([0,1]),256).astype('uint8')
 face = palette[preview]
 Image.fromarray(face).save(base/'front.png')
 roof = face[660:1680,720:1720]
-glow = cv.resize(light*255,(1000,1020),interpolation=cv.INTER_AREA).astype(float)/255
+glow = cv.resize(light[:4080]*255,(1000,1020),interpolation=cv.INTER_AREA).astype(float)/255
 halo = cv.GaussianBlur(glow,(0,0),14)*1.7
 roof[:] = np.clip(roof+glow[:,:,None]*[245,180,45]+halo[:,:,None]*[173,63,6],0,255)
 Image.fromarray(roof[:630,:800]).save(base/'windows.png')
 
 # Assembly view: flip left-to-right once, keeping the upper edge up.
-art = np.array([[20,24,25],[65,71,68]],np.uint8)[rear]
+art = np.array([[20,24,25],[48,54,51]],np.uint8)[rear]
 art[(rmask&rear)>0] = [244,194,109]
 art[light>0] = [244,129,57]
-back_img = Image.fromarray(art[:,::-1]).resize((2000,2040),Image.Resampling.LANCZOS)
-back_img.save(base/'rear.png')
-d = ImageDraw.Draw(back_img)
-for num,(x,y) in enumerate(sites,1):
-    u,v = (172-x)*20,(y-66)*20
-    caption(u+132,v-69,'R'+str(num+3),size=21)
-    caption(u,v+55,f'D{num}',size=23)
-    caption(u-68,v+36,'−','#89beff')
-    caption(u+68,v+36,'+','#fcda7f')
-caption(1010,1390,'REAR   /   Top edge up    ·    Each LED faces into the plate',size=33)
-caption(1010,1450,'Left lead  −  cathode      /      Right lead  +  anode      /      R4–R12  470 Ω each',size=27)
-back_img.save(base/'rear-key.png')
+cream = (246,237,214)
+art[silk>0] = cream
+back_img = Image.fromarray(art[:,::-1]).resize((2000,2600),Image.Resampling.LANCZOS)
+back_img.save(base/'rear-detail.png')
+key = Image.new('RGB',(6400,4340),(20,24,25))
+key.paste(back_img,(148*20,66*20))
+printing = render('rear-silk.gbo',0,0,320,217,20)
+printing[66*20:196*20,72*20:172*20] = 0  # already rendered at 40 samples/mm
+key.paste(cream,(0,0,6400,4340),Image.fromarray(printing[:,::-1]*255))
+key.crop((152*20,53*20,270*20,159*20)).save(base/'rear-key.png')
+key.crop((88*20,159*20,232*20,207*20)).save(base/'power.png')
+key.resize((3200,2170),Image.Resampling.LANCZOS).save(base/'rear.png')
 print('\n'.join(report))
 (base/'checks.txt').write_text('\n'.join(report)+'\n')

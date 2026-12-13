@@ -16,17 +16,20 @@ const steps = {
   Q1: {value:'BSS138', type:'SOT-23', box:[158.05,154.6,6,5.5],
     note:'Face the single lead to the right. Gate is upper left, source lower left, drain right. Tack one lead and check alignment before soldering the others.',
     pins:[['SENSE',157,153.65,0,'1 · Gate'],['GND',157,155.55,1,'2 · Source'],['AIN',159.1,154.6,0,'3 · Drain']]},
-  J1: {value:'Wire leads', type:'3 leads', box:[159.75,160,12,7.5],
-    note:'From left to right: ground, active-low output, then +3 V. Solder fine leads with power disconnected and strain-relieve them.',
-    pins:[['GND',156.5,158.9],['AIN',159.7,160.4,1],['VCC',163,161.2,0,'+3 V']]},
+  J2: {value:'Battery & output', type:'Rear', rear:true, box:[160,183,36,23],
+    note:'Rear, top edge up. Disconnect power. Tin and solder red to +3 V, black to GND, blue to AIN (optional output). Secure the insulated leads. Use one isolated 3 V battery here or on J1, never both.',
+    pins:[['VCC',151,184,1,'+3 V'],['GND',160,184,1],['AIN',169,184,1]]},
   LEDs: {value:'Rear windows', type:'9 pairs', box:[204,95,76,57],rear:true,
     note:'Rear view, top edge up. Fit one vertical 470 Ω resistor and one prewired amber 0805 LED at each site. Centre the lens against the bare laminate, facing into the board. Select a pair to zoom.'},
   test: {value:'Bridge test', type:'100 kΩ', box:[152.5,147,81,29],
     note:'Clean off flux and check for shorts. On an isolated 3 V battery, expect AIN near 3 V and all windows dark. Bridge SENSE and DRIVE with 100 kΩ: AIN should fall low and all nine windows glow. Remove the bridge to check recovery. Use a resistor or fingers only.'}
 };
 const overview = {
+  J1: {title:'J1 · Alternate front feed',box:[159.75,160,12,7.5],
+    note:'Instead of J2, use these three strokes on the front: black GND, optional blue AIN output, red +3 V. Disconnect power while soldering and secure the wires. Do not feed both sides.',
+    pins:[['GND',156.5,158.9],['AIN',159.7,160.4,1],['VCC',163,161.2,0,'+3 V']],next:'J2',action:'Show rear pads'},
   back:{box:[160,108.5,320,217],rear:true,title:'Rear of the plate',
-    note:'Top edge up. The three rows feed nine amber LEDs. Select a window to inspect its resistor and wiring.',next:'LEDs',action:'Zoom to LED array'},
+    note:'Top edge up. Use the three J2 lands below the printed instructions. Hide hot zones to read the entire legend.',next:'J2',action:'Locate rear power'},
   plate: {box:[160,108.5,320,217], title:'Start with the artwork',
     note:'Keep the monogram at the upper left. Solder the sensor on this face, then flip the board over for the nine window lights. Select a part for its pads and orientation.', next:'pads', action:'Locate solder lands'},
   windows: {box:[115,96,77,60],title:'Window glow · simulation',
@@ -54,12 +57,12 @@ let model=false, populated=false, yaw=0, pitch=0, scene, rotating=false;
 const whole=()=>current==='plate'||current==='back';
 const elevation=()=>model?Math.abs(Math.sin(yaw)*Math.sin(pitch)):0;
 let width, height, fit, scale, cx, cy, frame;
-const images = ['front','detail','zones','rear','windows'].map(name => {
+const images = ['front','detail','zones','rear','windows','rear-detail'].map(name => {
   const img = new Image();
   img.src = name+'.png';
   return img;
 });
-const [plate,detail,zones,rear,glow] = images;
+const [plate,detail,zones,rear,glow,rearDetail] = images;
 
 // A selected checklist entry is independent of its completion state.
 const storageKey = 'burin.hand-solder.v1';
@@ -94,14 +97,15 @@ function choose(key,animate=true) {
   const next = view.next || keys[keys.indexOf(key)+1] || 'plate';
   const action = view.action || (key==='test'?'Return to full plate':`Next: ${next==='test'?'bridge test':next}`);
   $('#info').innerHTML = `<h3>${title}</h3><p>${view.note}</p>
-    ${step?.pins?`<p>${step.type}${key==='J1'?'':` · ${x.toFixed(2)}, ${y.toFixed(2)} mm from top left`}</p>`:''}
+    ${key==='J2'?'<button data-view="J1">Alternate J1</button>':step?.pins?`<p>${step.type} · ${x.toFixed(2)}, ${y.toFixed(2)} mm from top left</p>`:''}
     ${key==='LEDs'?`<div class="sites">${[3,2,1,6,5,4,9,8,7].map(n=>`<button data-view="D${n}">D${n} / R${n+3}</button>`).join('')}</div>`:''}
     ${key==='windows'?`<button id="light">${lit?'Lights off':'Lights on'}</button>`:''}
-    ${view.rear?'<button data-view="windows">Front preview</button>':''}
+    ${key==='back'?'<button data-view="LEDs">LED array</button>':view.rear?'<button data-view="back">Rear legend</button>':''}
     <button data-view="${next}">${action} →</button>`;
   if (key==='windows') $('#light').onclick=()=>$('#lights').click();
-  document.querySelectorAll('.part').forEach(b=>b.setAttribute('aria-current',b.dataset.view===(view.rear?'LEDs':key)));
-  const tab = view.rear?'windows':['SENSE','DRIVE','test'].includes(key)?'contacts':step?'pads':key;
+  const active=key==='J1'?'J2':/^D\d+$/.test(key)?'LEDs':key;
+  document.querySelectorAll('.part').forEach(b=>b.setAttribute('aria-current',b.dataset.view===active));
+  const tab = active==='J2'?'pads':view.rear?'windows':['SENSE','DRIVE','test'].includes(key)?'contacts':step?'pads':key;
   document.querySelectorAll('nav [data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===tab));
   if (!width) return;
   const target = whole()?fit:Math.min((width-40)/w,(height-40)/(h+w*elevation()));
@@ -149,11 +153,13 @@ function tags() {
     b.style.cssText=`left:${px}px;top:${py+dy}px;--accent:${color};--length:${Math.abs(dy)-15}px`;
     tray.append(b);
   }
-  const pins=steps[current]?.pins;
+  const pins=views[current].pins;
   if (views[current].rear || current==='windows') {
     if (current==='back') {
       tag('Rear LEDs',208,93.55,-46,'LEDs');
-      tag('Front',160,161,45,'plate');
+      tag('J2 · Power',160,184,45,'J2');
+    } else if (current==='J2') {
+      for (const [net,x,y,,label] of pins) tag(label||net,x,y,Math.min(92,scale*4.7),null,colors[net]);
     } else if (current==='windows' || current==='LEDs') {
       sites.forEach(([x,y],i)=>tag(`D${i+1}`,current==='LEDs'?320-x:x,y,scale<6?31:42,`D${i+1}`));
     } else {
@@ -193,7 +199,8 @@ function draw(showTags=true) {
   ctx.save();
   scene.board();
   if (views[current].rear) {
-    ctx.drawImage(rear,148,66,100,102);
+    ctx.drawImage(rear,0,0,320,217);
+    if (scale>8) ctx.drawImage(rearDetail,148,66,100,130);
   } else drawFront();
   ctx.restore();
   if (populated) scene.components(views[current].rear,lit);
@@ -208,7 +215,7 @@ function drawFront() {
   if (visible && current!=='windows') {
     ctx.fillStyle=`rgba(8,10,11,${scale>10?.56:scale>fit*1.4?.35:.06})`;
     ctx.fillRect(0,0,320,217);
-    const pins = steps[current]?.pins;
+    const pins = views[current].pins;
     ctx.save();
     if (pins && scale>20) {
       ctx.beginPath();
@@ -253,7 +260,8 @@ $('#model').onclick=()=>{
   if (model) setParts(true);
   resize();
 };
-$('#flip').onclick=()=>choose(views[current].rear?(whole()?'plate':'windows'):(whole()?'back':'LEDs'));
+$('#flip').onclick=()=>choose(current==='J2'?'J1':current==='J1'?'J2':
+  views[current].rear?(whole()?'plate':'windows'):(whole()?'back':'LEDs'));
 $('#lights').onclick=()=>{
   lit=!lit;
   $('#lights').setAttribute('aria-pressed',lit);
@@ -331,6 +339,10 @@ canvas.onpointerup=e=>{
   const x=cx+du, y=cy+dv;
   tap=null;
   if (views[current].rear || current==='windows' || (current==='plate' && y<125)) {
+    if (views[current].rear && Math.abs(y-184)<10 && Math.abs(x-160)<16) {
+      choose('J2');
+      return;
+    }
     const index=sites.findIndex(([u,v])=>Math.hypot(x-(views[current].rear?320-u:u),y-v)<5);
     if (index>=0) choose(current==='plate'?'windows':`D${index+1}`);
     return;
@@ -338,7 +350,7 @@ canvas.onpointerup=e=>{
   if (y>=137 && y<153 && x>=117 && x<174) choose('SENSE');
   else if (y>=144 && y<154 && x>177 && x<188) choose('DRIVE');
   else if (y>=152 && y<164 && x>152 && x<173) {
-    const nearest=keys.flatMap(k=>(steps[k].pins||[]).map(([,u,v])=>[Math.hypot(x-u,y-v),k]))
+    const nearest=Object.keys(views).flatMap(k=>(views[k].pins||[]).map(([,u,v])=>[Math.hypot(x-u,y-v),k]))
       .sort((a,b)=>a[0]-b[0])[0];
     choose(scale>10 && nearest[0]<1.6?nearest[1]:'pads');
   }
@@ -353,4 +365,4 @@ Promise.all(images.map(img=>img.decode())).then(()=>{
     $('#model').click();
     choose('pads',false);
   }
-}).catch(()=>{$('#status').textContent='Keep front.png, detail.png, zones.png, windows.png and rear.png beside index.html.';});
+}).catch(()=>{$('#status').textContent='Keep the guide and its neighbouring PNGs in the same folder.';});

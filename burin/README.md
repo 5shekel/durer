@@ -35,7 +35,7 @@ part of the same copper regions as the drawing. Individual mask openings
 expose the centres for hand soldering. No stencil is required.
 
 Coordinates are millimetres from the top left, increasing right and down.
-The colour key and all markings in this document are off-board.
+The front placement key is off-board. The wiring instructions are printed on the back.
 
 |Part|Fit|Centre x, y|Orientation looking at the art|
 |---|---|---|---|
@@ -44,9 +44,29 @@ The colour key and all markings in this document are off-board.
 |R2|10 kΩ, 0603|161.45, 157.80|Horizontal, AIN to supply|
 |R3|1 MΩ, 0603|170.00, 154.65|Horizontal, supply to DRIVE|
 
-The three larger, irregular wire lands follow the wheel from left to right: **GND**
+The alternate **J1** wire lands follow the wheel from left to right: **GND**
 (156.5, 158.9), **AIN** (159.7, 160.4), **+3 V** (163, 161.2).
-Hand-solder fine leads and strain-relieve them. Keep flux off the high-impedance input.
+Leave them bare when using the rear pads. Keep flux off the high-impedance input.
+
+## Rear wiring · J2
+
+[Full rear silkscreen preview](rear.png) · [Bottom legend Gerber](layers/burin-rear-silk.gbo)
+
+![J2 battery and optional output, seen from behind](power.png)
+
+Flip left to right, keeping the top edge up. The larger rear pads are at
+**y = 184 mm** from the top. Measure x from the **left of the rear view**.
+
+|Left to right|x|Wire|Connection|
+|---|---:|---|---|
+|+3 V|151 mm|Red|Battery positive|
+|GND|160 mm|Black|Battery negative and output reference|
+|AIN|169 mm|Blue, optional|Active-low output to a high-impedance input|
+
+Use **one** battery feed: rear J2 or front J1. The two are wired in parallel
+but the pad order differs. With the battery disconnected, strip and tin the
+leads, tin each matching pad, then heat briefly to join. Secure the insulated
+wire to the rear for strain relief. Leave AIN open for lights-only use.
 
 ## Window lights · rear assembly
 
@@ -73,7 +93,7 @@ There is no milled opening for a projecting reverse-mount lens.
 
 All nine parallel branches switch together. For each branch the path is
 `+3 V → 470 Ω → LED anode → LED cathode → AIN → Q1 → GND`.
-Two tented vias connect the rear rails to J1's supply and active-low output.
+Three tented vias connect the front and rear supply, ground and output.
 At a nominal 2.0 V LED drop and AIN near ground, expect about 2.1 mA per
 window, 19 mA total, plus 0.3 mA through R2. Use an isolated 3 V source
 capable of at least 30 mA, e.g. two AA cells. AIN is now a loaded output;
@@ -93,8 +113,11 @@ testing; direct licking needs materials qualified for oral contact.
 ## Fabrication
 
 * Two-sided, **320 × 217 mm** overall, gently bowed profile, rounded corners.
-  Front and rear copper and solder masks, profile and metric plated drill.
-  Tent both 0.30 mm vias on both sides. Do not drill or mill the windows.
+  Front and rear copper and solder masks, rear silk, profile and metric plated drill.
+  Tent all three 0.30 mm vias on both sides. Do not drill or mill the windows.
+* Use opaque white or warm ivory rear silkscreen. `burin-rear-silk.gbo`
+  is already mirrored for bottom printing. Do not mirror it again. Compare
+  the fab's rear proof to `rear.png`, especially the polarity signs.
 * Specify **natural translucent FR-4**, nominal 1.0 mm, ENIG, thin copper
   (½ oz target), and opaque black mask on both sides. Black-core material
   blocks the light. Support this large thin panel in a frame. Request a
@@ -111,13 +134,16 @@ testing; direct licking needs materials qualified for oral contact.
 * `proof.py` independently renders the Gerbers with gerbv. It checks the five
   live nets, their sampled isolation, twelve distinct exposed solder lands and
   continuity through five areas of hatching after simulated edge loss. It
-  also checks both feed-throughs, the 36 rear lands, LED branch connectivity
-  and minimum clear window centres against the four plotted layers.
+  also checks three feed-throughs, the 39 rear lands, LED branch connectivity,
+  legend clearance to rear mask openings and clear window centres.
   The measurements are raster estimates, not full vector fab DRC.
 
 ## Rebuild
 
 From this directory run `python3 engrave.py` and `python3 proof.py` with NumPy,
 OpenCV, SciPy, Pillow, DejaVu Sans and gerbv installed. The first script
-writes the five RS-274X files, plated drill and archive directly from `../DP815897.jpg`;
+writes six RS-274X files, plated drill and archive directly from `../DP815897.jpg`;
 the second reads the layer files to make the previews and measurements.
+`imprint.py` uses the cropped monogram in `mark.png`, UnifrakturMaguntia for
+headings and Cardo Bold for instructions. Fonts and their SIL Open Font
+Licenses are in `fonts/`.

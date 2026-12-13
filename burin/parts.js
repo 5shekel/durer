@@ -111,9 +111,9 @@ function bench(ctx, cx, cy, width, height, scale, yaw, pitch) {
     }
     ctx.restore();
   }
-  function leads() {
+  function leads(jack) {
     const insulation={AIN:'#4697c1',GND:'#272931',VCC:'#be4939'};
-    for (const [name,x,y] of steps.J1.pins) {
+    for (const [name,x,y] of views[jack].pins) {
       const s=(x-160)*.28;
       shadow(x,y,1.6,2);
       block(x,y,0,1.04,1.42,.31,alloy,.39);
@@ -138,13 +138,14 @@ function bench(ctx, cx, cy, width, height, scale, yaw, pitch) {
   function components(rear,lit) {
     if (rear) {
       sites.forEach(([x,y])=>emitter(320-x,y,lit));
+      leads('J2');
     } else {
       for (const [key,code] of [['R1','106'],['R2','103'],['R3','105']]) {
         const [x,y]=steps[key].box;
         resistor(x,y,key==='R1',code);
       }
       transistor();
-      leads();
+      if (current==='J1') leads('J1');
     }
   }
   function board() {

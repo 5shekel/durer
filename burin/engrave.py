@@ -4,6 +4,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import cv2 as cv
 import numpy as np
 from scipy.interpolate import CubicSpline
+from imprint import legend
 
 base = Path(__file__).resolve().parent
 P = 40
@@ -168,10 +169,11 @@ stroke('VCC',(162.2,157.8),(162,156.53),(161.66,155.23),(162.57,154.82),
 stroke('DRIVE',(182.12,149.33),(181.98,150.36),(181.56,151.84),(180.61,153.16),
        (179.52,153.73),(177.18,153.55),(174.4,153.82),(172.34,154.21),(170.75,154.65))
 
-# Two tented feed-throughs outside the hand solder openings.
-vias = {'AIN':(158.25,161.45),'VCC':(164.35,160.2)}
+# Three tented feed-throughs outside the hand solder openings.
+vias = {'AIN':(158.25,161.45),'VCC':(164.35,160.2),'GND':(154.85,159.75)}
 stroke('AIN',(159.7,160.4),(159,160.73),vias['AIN'])
 stroke('VCC',(163,161.2),(163.9,160.96),vias['VCC'])
+stroke('GND',(156.5,158.9),(155.73,159.06),(155.24,159.48),vias['GND'])
 for net,p in vias.items():
     cv.circle(nets[net],px(p),16,1,-1)
 
@@ -193,7 +195,7 @@ windows = [(89.15,78.1),(108.75,77.6),(130.5,77.45),
            (90.85,93.55),(112.1,93.55),(134.35,94.25),
            (92.1,114.3),(116.85,115.3),(141.3,116.1)]
 back_origin = np.array([72,66])
-back_size = (102*P,100*P)
+back_size = (130*P,100*P)
 def back_blank():
     return np.zeros(back_size,np.uint8)
 def bpx(p):
@@ -211,6 +213,13 @@ high = [71,87,108]
 low = [82,99,121]
 trace(vias['VCC'],(163.6,150),(155.1,131),(153,108),(153,87),(153,71))
 trace(vias['AIN'],(144,162.5),(108,161.6),(80,154),(77,121),(77,99),(77,82))
+# J2, looking through the board. Take ground around the end of the AIN rail.
+trace(vias['GND'],(157.8,159.57),(159.9,160.23),(160.75,165.9),(159.69,177),(160,184))
+trace(vias['AIN'],(154.5,165.3),(152.5,171.6),(150.84,179.1),(151,184))
+trace(vias['VCC'],(165.3,165.9),(168.4,174.2),(169.1,178.7),(169,184))
+for ref,u in [('J1.1',151),('J1.3',160),('J1.2',169)]:
+    i,j = bpx((u,184))
+    openings[j-120:j+120,i-120:i+120] |= land(ref,3,3,2.55,2.55,np.zeros(2),(240,240))
 for net,p in vias.items():
     cv.circle(back,bpx(p),16,1,-1)
 for row,(top,bottom) in enumerate(zip(high,low)):
@@ -305,7 +314,7 @@ with ZipFile(base/'burin.zip','w',ZIP_DEFLATED) as z:
     # Black mask in the larger paper areas on natural (translucent) stock.
     # Leave the engraving and glazing open. Suppress isolated mask slivers.
     face = grow(ink,.075)
-    face[66*P:168*P,72*P:172*P] |= grow(glass,.20)
+    face[66*P:196*P,72*P:172*P] |= grow(glass,.20)
     face = cv.morphologyEx(face,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(11,11)))
     regions(g,face)
     regions(g,cover,origin,False)
@@ -317,6 +326,11 @@ with ZipFile(base/'burin.zip','w',ZIP_DEFLATED) as z:
     g = gerber('Soldermask,Bot')
     regions(g,rear_mask,back_origin)
     write('rear-mask.gbs',g)
+    silk = legend(base,P,windows)
+    assert not (silk[66*P:196*P,72*P:172*P]&grow(rear_mask,.30)).any()
+    g = gerber('Legend,Bot')
+    regions(g,silk)
+    write('rear-silk.gbo',g)
     drill = ['M48','; #@! TF.FileFunction,Plated,1,2,PTH','METRIC','T1C0.300','%','G90','T1']
     drill.extend(f'X{u:.3f}Y{217-v:.3f}' for u,v in vias.values())
     write('plated.drl',drill+['M30'])
